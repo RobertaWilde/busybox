@@ -113,14 +113,16 @@ int mktemp_main(int argc UNUSED_PARAM, char **argv)
 		chp = concat_path_file(path, chp);
 
 	if (opts & OPT_u) {
+		/* -u/--dry-run is explicitly unsafe by POSIX/GNU design:
+		 * only print a name, create nothing. Leave as libc mktemp(). */
 		chp = mktemp(chp);
 		if (chp[0] == '\0')
 			goto error;
 	} else if (opts & OPT_d) {
-		if (mkdtemp(chp) == NULL)
+		if (bb_secure_mkdtemp(chp) == NULL)
 			goto error;
 	} else {
-		if (mkstemp(chp) < 0)
+		if (bb_secure_mkstemp(chp) < 0)
 			goto error;
 	}
 	puts(chp);

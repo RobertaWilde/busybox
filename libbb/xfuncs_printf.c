@@ -283,7 +283,9 @@ off_t FAST_FUNC xlseek(int fd, off_t offset, int whence)
 
 int FAST_FUNC xmkstemp(char *template)
 {
-	int fd = mkstemp(template);
+	/* bb_secure_mkstemp: O_CREAT|O_EXCL|O_NOFOLLOW, bounded retries,
+	 * so the returned fd always points at a newly created exclusive file. */
+	int fd = bb_secure_mkstemp(template);
 	if (fd < 0)
 		bb_perror_msg_and_die("can't create temp file '%s'", template);
 	return fd;

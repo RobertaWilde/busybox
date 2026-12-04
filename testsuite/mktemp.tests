@@ -1,0 +1,89 @@
+#!/bin/sh
+# Secure temporary file creation tests for busybox mktemp.
+# Covers: existing name, symlink, unwritable directory, concurrent same-name.
+# Licensed under GPLv2, see file LICENSE in this source tree.
+
+. ./testing.sh
+
+optional MKTEMP
+
+# All tests run in a private scratch directory so names never collide
+# with anything outside the test.
+SCRATCH="mktemp-scratch.$$"
+rm -rf "$SCRATCH"
+mkdir "$SCRATCH" || exit 1
+cd "$SCRATCH" || exit 1
+
+# 1. Plain creation succeeds exactly once and yields a 0600 regular file.
+testing "mktemp creates an exclusive 0600 file" \
+	"f=\$(mktemp f.XXXXXX) && test -e \"\$f\" && test -f \"\$f\" &&
+	 test ! -L \"\$f\" &&
+	 stat -c '%a %h' \"\$f\" && rm -f \"\$f\"" \
+"600 1\n" \
+	"" ""
+
+# 2. Name already exists: the same template must never open/truncate the
+#    pre-created file; a fresh exclusive name is generated instead.
+testing "mktemp refuses a pre-existing name (O_EXCL)" \
+	"touch victim.XXXXXX &&
+	 f=\$(mktemp victim.XXXXXX) &&
+	 test \"\$f\" != 'victim.XXXXXX' &&
+	 test -f 'victim.XXXXXX' && test -f \"\$f\" &&
+	 stat -c '%s' 'victim.XXXXXX' && rm -f \"\$f\" victim.XXXXXX" \
+"0\n" \
+	"" ""
+
+# 3. Name is a symlink: O_NOFOLLOW must block the traversal and a new
+#    exclusive file must be created; the symlink and its target stay intact.
+testing "mktemp does not follow a pre-placed symlink" \
+	"echo secret > target && ln -s target link.XXXXXX &&
+	 f=\$(mktemp link.XXXXXX) &&
+	 test \"\$f\" != 'link.XXXXXX' &&
+	 test -L 'link.XXXXXX' && test \"\$(cat target)\" = 'secret' &&
+	 test -f \"\$f\" && test ! -L \"\$f\" &&
+	 rm -f \"\$f\" link.XXXXXX target" \
+"" \
+	"" ""
+
+# 4. Unwritable directory: creation must fail immediately (no busy retry
+#    storm) and report failure rather than silently succeeding.
+testing "mktemp fails on an unwritable directory" \
+	"mkdir ro && chmod 555 ro &&
+	 if mktemp ro/f.XXXXXX >/dev/null 2>&1; then
+	   echo WRONG;
+	 else
+	   echo REJECTED;
+	 fi;
+	 chmod 755 ro; rmdir ro" \
+"REJECTED\n" \
+	"" ""
+
+# 5. Directory variant keeps the same exclusivity guarantees.
+testing "mktemp -d creates an exclusive 0700 directory" \
+	"d=\$(mktemp -d d.XXXXXX) &&
+	 test -d \"\$d\" && test ! -L \"\$d\" &&
+	 stat -c '%a %h' \"\$d\" && rmdir \"\$d\"" \
+"700 2\n" \
+	"" ""
+
+# 6. Concurrent same-name creation: many processes using the same template
+#    must each get a distinct exclusive inode (no clobbering, no failure).
+testing "concurrent mktemp callers get unique names" \
+	"rm -f names errs; i=0;
+	 while test \$i -lt 20; do
+	   mktemp c.XXXXXX >> names 2>>errs &
+	   i=\$((i+1));
+	 done;
+	 wait;
+	 test ! -s errs &&
+	 test \$(wc -l < names) -eq 20 &&
+	 test \$(sort -u names | wc -l) -eq 20 &&
+	 test \$(wc -l < names) -eq \$(find . -maxdepth 1 -name 'c.*' | wc -l) &&
+	 xargs -r rm -f < names && rm -f names errs && echo OK" \
+"OK\n" \
+	"" ""
+
+cd ..
+rm -rf "$SCRATCH"
+
+exit $FAILCOUNT

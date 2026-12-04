@@ -199,7 +199,7 @@ int copy_tempfile(int fdin, char *name, char **tempname)
 	int fd;
 
 	*tempname = xasprintf("%sXXXXXX", name);
-	fd = mkstemp(*tempname);
+	fd = bb_secure_mkstemp(*tempname);
 	if(-1 == fd) bb_simple_perror_msg_and_die("no temp file");
 
 	// Set permissions of output file

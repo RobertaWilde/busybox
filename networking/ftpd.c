@@ -969,7 +969,7 @@ handle_upload_common(int is_append, int is_unique)
 	local_file_fd = -1;
 	if (is_unique) {
 		tempname = xstrdup(" FILE: uniq.XXXXXX");
-		local_file_fd = mkstemp(tempname + 7);
+		local_file_fd = bb_secure_mkstemp(tempname + 7);
 	} else if (G.ftp_arg) {
 		int flags = O_WRONLY | O_CREAT | O_TRUNC;
 		if (is_append)

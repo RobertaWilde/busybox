@@ -674,6 +674,11 @@ void xrename(const char *oldpath, const char *newpath) FAST_FUNC;
 int rename_or_warn(const char *oldpath, const char *newpath) FAST_FUNC;
 off_t xlseek(int fd, off_t offset, int whence) FAST_FUNC;
 int xmkstemp(char *template) FAST_FUNC;
+/* Secure temp file/dir creation: O_CREAT|O_EXCL|O_NOFOLLOW, bounded retries.
+ * bb_secure_mkstemp returns fd >= 0 or -1 with errno set;
+ * bb_secure_mkdtemp returns template on success, NULL on failure. */
+int bb_secure_mkstemp(char *template) FAST_FUNC;
+char* bb_secure_mkdtemp(char *template) FAST_FUNC;
 off_t fdlength(int fd) FAST_FUNC;
 
 uoff_t FAST_FUNC get_volume_size_in_bytes(int fd,

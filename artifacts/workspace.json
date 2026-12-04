@@ -1,0 +1,17 @@
+{
+  "root": "/home/dev/feedback/uid68130",
+  "B": "/home/dev/feedback/uid68130",
+  "sha": "e2c40b99192eed2ae88df8d2c2375414f9f442ce",
+  "wslDistro": "Ubuntu-26.04",
+  "source": {
+    "owner": "mirror",
+    "repo": "busybox",
+    "sha": "e2c40b99192eed2ae88df8d2c2375414f9f442ce"
+  },
+  "fork": {
+    "owner": "RobertaWilde",
+    "repo": "busybox",
+    "cloneUrl": "https://github.com/RobertaWilde/busybox.git"
+  },
+  "at": "2026-12-04T22:42:06.757Z"
+}

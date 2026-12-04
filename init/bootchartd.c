@@ -187,7 +187,7 @@ static int dump_procs(FILE *fp, int look_for_login_process)
 static char *make_tempdir(void)
 {
 	char template[] = "/tmp/bootchart.XXXXXX";
-	char *tempdir = xstrdup(mkdtemp(template));
+	char *tempdir = xstrdup(bb_secure_mkdtemp(template));
 	if (!tempdir) {
 #ifdef __linux__
 		/* /tmp is not writable (happens when we are used as init).
