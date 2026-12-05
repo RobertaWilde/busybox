@@ -51,6 +51,8 @@
 //usage:     "\n	-u	Do not create anything; print a name"
 //usage:     "\n"
 //usage:     "\nBase directory is: -p DIR, else $TMPDIR, else /tmp"
+//usage:     "\nThe base directory must be a real 01777 directory with a trusted owner;\n"
+//usage:     "it is checked before creating the temporary file or directory."
 //usage:
 //usage:#define mktemp_example_usage
 //usage:       "$ mktemp /tmp/temp.XXXXXX\n"
@@ -59,6 +61,74 @@
 //usage:       "-rw-------    1 andersen andersen        0 Apr 25 17:10 /tmp/temp.mWiLjM\n"
 
 #include "libbb.h"
+
+static int create_checked_temp(char *template, int make_directory)
+{
+	struct bb_temp_dir_check check;
+	const char *directory;
+	char *directory_alloc = NULL;
+	char *base;
+	char *slash;
+	int fd = -1;
+	int rc = -1;
+	int saved_errno;
+
+	slash = strrchr(template, '/');
+	if (slash) {
+		size_t directory_length = (size_t)(slash - template);
+		if (directory_length == 0)
+			directory_length = 1;
+		directory_alloc = xstrndup(template, directory_length);
+		directory = directory_alloc;
+		base = slash + 1;
+	} else {
+		directory = ".";
+		base = template;
+	}
+
+	memset(&check, 0, sizeof(check));
+	check.directory = directory;
+	check.expected_mode = BB_TEMP_DIR_REQUIRED_MODE;
+	check.expected_owner = geteuid();
+	check.flags = BB_TEMP_DIR_CHECK_TRUST_ROOT_OWNER;
+
+	if (bb_temp_dir_check(&check) != 0)
+		goto out;
+	if (bb_temp_dir_open_checked(&check) != 0)
+		goto out;
+
+	if (make_directory) {
+		if (!bb_mkdtemp_at(check.dirfd, base))
+			goto close_directory;
+	} else {
+		fd = bb_mkstemp_at(check.dirfd, base);
+		if (fd < 0)
+			goto close_directory;
+	}
+
+	if (bb_temp_dir_is_unchanged(&check) != 0) {
+		saved_errno = errno;
+		if (make_directory)
+			unlinkat(check.dirfd, base, AT_REMOVEDIR);
+		else
+			unlinkat(check.dirfd, base, 0);
+		errno = saved_errno;
+		goto close_directory;
+	}
+
+	rc = 0;
+
+close_directory:
+	if (fd >= 0)
+		close(fd);
+	if (check.dirfd >= 0)
+		close(check.dirfd);
+out:
+	saved_errno = errno;
+	free(directory_alloc);
+	errno = saved_errno;
+	return rc;
+}
 
 int mktemp_main(int argc, char **argv) MAIN_EXTERNALLY_VISIBLE;
 int mktemp_main(int argc UNUSED_PARAM, char **argv)
@@ -117,10 +187,10 @@ int mktemp_main(int argc UNUSED_PARAM, char **argv)
 		if (chp[0] == '\0')
 			goto error;
 	} else if (opts & OPT_d) {
-		if (mkdtemp(chp) == NULL)
+		if (create_checked_temp(chp, 1) != 0)
 			goto error;
 	} else {
-		if (mkstemp(chp) < 0)
+		if (create_checked_temp(chp, 0) != 0)
 			goto error;
 	}
 	puts(chp);
@@ -129,5 +199,5 @@ int mktemp_main(int argc UNUSED_PARAM, char **argv)
 	if (opts & OPT_q)
 		return EXIT_FAILURE;
 	/* don't use chp as it gets mangled in case of error */
-	bb_perror_nomsg_and_die();
+	bb_perror_msg_and_die("can't create temporary file or directory");
 }

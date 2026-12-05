@@ -674,6 +674,31 @@ void xrename(const char *oldpath, const char *newpath) FAST_FUNC;
 int rename_or_warn(const char *oldpath, const char *newpath) FAST_FUNC;
 off_t xlseek(int fd, off_t offset, int whence) FAST_FUNC;
 int xmkstemp(char *template) FAST_FUNC;
+
+struct bb_temp_dir_check {
+	const char *directory;
+	mode_t expected_mode;
+	mode_t actual_mode;
+	uid_t owner;
+	uid_t expected_owner;
+	unsigned int flags;
+	int dirfd;
+	dev_t dev;
+	ino_t ino;
+};
+
+#define BB_TEMP_DIR_MODE_MASK \
+	(S_ISUID | S_ISGID | S_ISVTX | S_IRWXU | S_IRWXG | S_IRWXO)
+#define BB_TEMP_DIR_REQUIRED_MODE \
+	((mode_t)(S_ISVTX | S_IRWXU | S_IRWXG | S_IRWXO))
+#define BB_TEMP_DIR_ANY_OWNER ((uid_t)-1)
+#define BB_TEMP_DIR_CHECK_TRUST_ROOT_OWNER (1u << 0)
+
+int bb_temp_dir_check(struct bb_temp_dir_check *check) FAST_FUNC;
+int bb_temp_dir_open_checked(struct bb_temp_dir_check *check) FAST_FUNC;
+int bb_temp_dir_is_unchanged(const struct bb_temp_dir_check *check) FAST_FUNC;
+int bb_mkstemp_at(int dirfd, char *template) FAST_FUNC;
+char *bb_mkdtemp_at(int dirfd, char *template) FAST_FUNC;
 off_t fdlength(int fd) FAST_FUNC;
 
 uoff_t FAST_FUNC get_volume_size_in_bytes(int fd,

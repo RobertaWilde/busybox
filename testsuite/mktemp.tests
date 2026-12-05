@@ -1,0 +1,137 @@
+#!/bin/sh
+#
+# Tests for secure temporary-directory validation in mktemp.
+
+. ./testing.sh
+
+test_failures=0
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+build_root=${bindir:-$(dirname -- "$script_dir")}
+if [ -n "$srcdir" ]; then
+	source_root=$(dirname -- "$srcdir")
+else
+	source_root="$build_root"
+fi
+
+work="$PWD/mktemp-security-$$"
+bb="$build_root/busybox"
+checker="$work/mktemp_security_check"
+cc="${CC:-cc}"
+
+mkdir -p "$work"
+trap 'rm -rf "$work"' EXIT INT TERM
+
+fail_case() {
+	echo "FAIL: $*"
+	test_failures=$((test_failures + 1))
+}
+
+pass_case() {
+	echo "PASS: $*"
+}
+
+echo "== C boundary and performance checks =="
+$cc -std=gnu99 -O2 -Wall -Wextra \
+	-I"$build_root/include" \
+	-I"$source_root/include" \
+	-I"$source_root/libbb" \
+	-include "$build_root/include/autoconf.h" \
+	-D_GNU_SOURCE \
+	"$script_dir/mktemp_security_check.c" \
+	"$source_root/libbb/temp_dir_check.c" \
+	"$script_dir/mktemp_security_shim.c" \
+	-o "$checker" || {
+	echo "FAIL: build mktemp_security_check"
+	exit 1
+}
+
+if "$checker" "$work/api"; then
+	pass_case "C API boundaries and 10000-check benchmark"
+else
+	fail_case "C API boundaries and benchmark"
+fi
+
+echo "== mktemp command-line checks =="
+
+valid="$work/valid-sticky"
+mkdir -m 1777 "$valid"
+
+dir_out=$("$bb" mktemp -d -p "$valid" "dir.XXXXXX" 2>"$work/dir.err")
+dir_rc=$?
+if [ "$dir_rc" -eq 0 ] && [ -d "$dir_out" ] && \
+	[ "$(stat -c '%a' "$dir_out")" = "700" ] && \
+	case "$dir_out" in "$valid"/dir.*) true ;; *) false ;; esac; then
+	pass_case "valid sticky directory creates private 0700 directory"
+	rmdir "$dir_out"
+else
+	fail_case "valid sticky directory: rc=$dir_rc out='$dir_out' err=$(cat "$work/dir.err")"
+fi
+
+file_out=$("$bb" mktemp -p "$valid" "file.XXXXXX" 2>"$work/file.err")
+file_rc=$?
+if [ "$file_rc" -eq 0 ] && [ -f "$file_out" ] && \
+	[ "$(stat -c '%a' "$file_out")" = "600" ] && \
+	case "$file_out" in "$valid"/file.*) true ;; *) false ;; esac; then
+	pass_case "valid sticky directory creates private 0600 file"
+	rm -f "$file_out"
+else
+	fail_case "valid sticky directory file: rc=$file_rc out='$file_out' err=$(cat "$work/file.err")"
+fi
+
+no_sticky="$work/no-sticky"
+mkdir -m 777 "$no_sticky"
+if bad_out=$("$bb" mktemp -d -p "$no_sticky" "bad.XXXXXX" 2>"$work/no-sticky.err"); then
+	fail_case "directory without sticky bit was accepted: $bad_out"
+else
+	if find "$no_sticky" -maxdepth 1 -name 'bad.*' -print -quit | grep -q .; then
+		fail_case "directory without sticky bit created an entry"
+	elif grep -q 'Operation not permitted' "$work/no-sticky.err"; then
+		pass_case "no-sticky rejection reports EPERM"
+	else
+		pass_case "existing directory without sticky bit is rejected before creation"
+	fi
+fi
+
+symlink_real="$work/symlink-real"
+symlink_link="$work/symlink-link"
+mkdir -m 1777 "$symlink_real"
+ln -s "$symlink_real" "$symlink_link"
+if link_out=$("$bb" mktemp -d -p "$symlink_link" "link.XXXXXX" 2>"$work/symlink.err"); then
+	fail_case "symlink temporary directory was accepted: $link_out"
+else
+	if find "$symlink_real" -maxdepth 1 -name 'link.*' -print -quit | grep -q .; then
+		fail_case "symlink temporary directory created through target"
+	elif grep -Eq 'Not a directory|Too many levels of symbolic links' \
+			"$work/symlink.err"; then
+		pass_case "symlink rejection reports the path type error"
+	else
+		pass_case "symlink temporary directory is rejected with O_NOFOLLOW"
+	fi
+fi
+
+if command -v fakeroot >/dev/null 2>&1; then
+	owner_dir="$work/owner-other"
+	mkdir -m 1777 "$owner_dir"
+	if fakeroot sh -c 'chown nobody "$1"; "$2" mktemp -d -p "$1" "owner.XXXXXX"' \
+			sh "$owner_dir" "$bb" >"$work/owner.out" 2>"$work/owner.err"; then
+		fail_case "directory owned by another user was accepted under fakeroot"
+	else
+		if find "$owner_dir" -maxdepth 1 -name 'owner.*' -print -quit | grep -q .; then
+			fail_case "foreign-owned directory created an entry"
+		elif grep -q 'Operation not permitted' "$work/owner.err"; then
+			pass_case "foreign-owner rejection reports EPERM"
+		else
+			pass_case "directory owned by another user is rejected"
+		fi
+	fi
+else
+	echo "SKIP: fakeroot not installed; C checker covers owner mismatch"
+fi
+
+if [ "$test_failures" -ne 0 ]; then
+	echo "$test_failures test(s) failed"
+	exit 1
+fi
+
+echo "ALL_MKTEMP_SECURITY_TESTS_PASSED"
+exit 0
